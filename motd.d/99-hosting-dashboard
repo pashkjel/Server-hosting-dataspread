@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Installed (symlinked) into /etc/update-motd.d/ by install.sh.
+# Numbered 99 to run after any distro-default MOTD scripts.
+exec "__REPO_ROOT__/bin/render-motd.sh"

@@ -1,0 +1,18 @@
+# dashboard.conf — global settings. Plain KEY=VALUE, safe to source directly.
+
+# Minimum CPU% or MEM% (either one clears the bar) for an *unregistered*
+# process to show up in "Other Notable Processes". Registered services in
+# services.conf always show regardless of these thresholds.
+CPU_THRESHOLD_PCT=1.0
+MEM_THRESHOLD_PCT=0.5
+
+# Hard cap on how many unregistered processes are listed, applied after
+# sorting by usage descending, so a busy box never floods the login screen.
+MAX_UNREGISTERED_ROWS=10
+
+# How many recent entries to show in the "Run History" section.
+HISTORY_DISPLAY_COUNT=5
+
+# Runtime state locations (created automatically by install.sh).
+HISTORY_LOG=/var/log/hosting-dashboard/history.log
+CACHE_DIR=/var/lib/hosting-dashboard/cache

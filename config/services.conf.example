@@ -1,0 +1,31 @@
+# services.conf — registry of services this dashboard should always show,
+# regardless of current resource usage.
+#
+# Format (pipe-delimited, 6 fields, blank fields allowed):
+#   name|detect_type|detect_value|start_cmd|stop_cmd|log_path
+#
+#   name        - display name shown on the dashboard
+#   detect_type - one of: systemd, docker, process
+#   detect_value:
+#     systemd -> exact unit name (e.g. cloudflared.service)
+#     docker  -> exact container name (as shown by `docker ps --format '{{.Names}}'`)
+#     process -> an extended-regex matched against the full command line (ps args)
+#   start_cmd   - command shown as the "how to start this" reference (not executed by the dashboard)
+#   stop_cmd    - command shown as the "how to stop this" reference (not executed by the dashboard)
+#   log_path    - optional path tailed for the "recent logs" section; leave blank to
+#                 fall back to `journalctl -u <unit>` (systemd only) or omit the section
+#
+# This file is NOT sourced as shell — fields are only ever displayed as text,
+# never executed. Lines starting with # and blank lines are ignored.
+#
+# Examples below are placeholders — replace with your actual services.
+
+# Example: a game server launched as a raw process (e.g. inside screen/tmux),
+# with no systemd unit.
+minecraft|process|java.*server\.jar|/opt/minecraft/start.sh|screen -S mc -X quit|/opt/minecraft/logs/latest.log
+
+# Example: a Cloudflare tunnel running as a systemd service.
+website-tunnel|systemd|cloudflared.service|sudo systemctl start cloudflared|sudo systemctl stop cloudflared|
+
+# Example: a service running in Docker.
+# some-app|docker|some-app-container|docker start some-app-container|docker stop some-app-container|

@@ -1,0 +1,9 @@
+# Drop-in override template for precise start/stop history timestamps.
+# Written by systemd-hooks/install-history-hook.sh into
+# /etc/systemd/system/<unit>.service.d/hosting-history.conf
+#
+# Non-destructive: this is a `systemctl edit`-style override, it does not
+# modify the original unit file.
+[Service]
+ExecStartPre=__REPO_ROOT__/bin/history-log.sh start __NAME__
+ExecStopPost=__REPO_ROOT__/bin/history-log.sh stop __NAME__
