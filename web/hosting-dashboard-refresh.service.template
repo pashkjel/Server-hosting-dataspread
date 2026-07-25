@@ -1,0 +1,9 @@
+# Installed by install.sh into /etc/systemd/system/hosting-dashboard-refresh.service
+# One-shot: regenerates $WWW_DIR/index.html. Triggered on a timer (see the
+# accompanying .timer unit), not run continuously.
+[Unit]
+Description=Regenerate hosting dashboard HTML
+
+[Service]
+Type=oneshot
+ExecStart=__REPO_ROOT__/bin/render-html.sh

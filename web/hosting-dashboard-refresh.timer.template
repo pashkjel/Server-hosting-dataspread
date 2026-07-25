@@ -1,0 +1,11 @@
+# Installed by install.sh into /etc/systemd/system/hosting-dashboard-refresh.timer
+[Unit]
+Description=Periodic refresh for hosting dashboard HTML
+
+[Timer]
+OnBootSec=10
+OnUnitActiveSec=60
+Unit=hosting-dashboard-refresh.service
+
+[Install]
+WantedBy=timers.target

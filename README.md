@@ -1,10 +1,12 @@
 # Server-hosting-dataspread
 
-A lightweight login dashboard for a personal Linux server: SSH in (including
-over Tailscale from your phone) and immediately see what's hosted, whether
-it's up, resource usage, recent logs, and start/stop run history — as a
-static summary printed at login, like a fancy MOTD. No web UI, no daemon, no
-database — plain bash and standard Linux tools.
+A lightweight web dashboard for a personal Linux server: open it in your
+phone's browser over Tailscale and immediately see what's hosted, whether
+it's up, resource usage, recent logs, and start/stop run history. A static
+HTML page, regenerated on a timer and served locally — no app framework, no
+database, just plain bash, a systemd timer, and Python's built-in
+`http.server`. Reach it from your phone via `tailscale serve`, which gives
+it HTTPS on your tailnet with no port-forwarding.
 
 ## What it shows
 
@@ -18,21 +20,27 @@ database — plain bash and standard Linux tools.
 - **Start/Stop Reference** — the command to start or stop each service
   (printed as text; nothing here executes automatically).
 - **Run History** — recent start/stop events, tracked by diffing each
-  login's snapshot against the last one.
+  refresh's snapshot against the last one.
 - **System** — load average, memory, disk usage, uptime.
 
 ## Setup
 
 ```
-./install.sh
+sudo ./install.sh
 ```
 
 This detects your init system, Docker availability, and privilege level,
-then installs the login hook (preferring `/etc/update-motd.d/`, falling back
-to `/etc/profile.d/`, then `~/.bashrc` if not run as root), and creates
-`config/dashboard.conf` and `config/services.conf` from the bundled examples
-if they don't already exist. Safe to re-run — it never overwrites your
-config or duplicates the login hook.
+creates `config/dashboard.conf` and `config/services.conf` from the bundled
+examples if they don't already exist, and — if run as root with systemd
+present — installs and starts:
+
+- `hosting-dashboard-web.service` — serves `$WWW_DIR/index.html` on
+  `127.0.0.1:$HTTP_PORT` (loopback only; it's not exposed to the network by
+  itself).
+- `hosting-dashboard-refresh.timer` — regenerates the page every 60s.
+
+Safe to re-run — it never overwrites your config or duplicates a unit it
+already installed.
 
 After installing:
 
@@ -41,12 +49,18 @@ After installing:
    [`docs/CONFIG.md`](docs/CONFIG.md) for the full reference). Placeholder
    entries are included for a raw-process game server and a systemd-managed
    Cloudflare tunnel — adjust or remove them.
-2. Preview without needing to log out first:
+2. Preview without waiting for the timer:
    ```
    bin/discover.sh        # raw discovery output
-   bin/render-motd.sh     # the full formatted dashboard
+   bin/render-html.sh     # regenerates $WWW_DIR/index.html
    ```
-3. Open a fresh SSH session and confirm it renders automatically.
+3. Expose it on your tailnet:
+   ```
+   sudo tailscale serve --bg --https=443 http://127.0.0.1:8088
+   ```
+   (adjust the port if you changed `HTTP_PORT`; flags vary by Tailscale
+   version — check `tailscale serve --help`). Then open
+   `https://<your-server-tailscale-name>/` from your phone.
 
 ## How discovery works
 
@@ -59,10 +73,10 @@ always show, running or not.
 
 ## Optional: precise start/stop timestamps
 
-The default history mechanism (`bin/history-diff.sh`) compares each login's
-snapshot to the last one, so resolution is bounded by how often you log in.
-For a specific systemd-managed service, you can opt into exact timestamps
-via a non-destructive `systemctl` override:
+The default history mechanism (`bin/history-diff.sh`) compares each
+refresh's snapshot to the last one, so resolution is bounded by the refresh
+interval (60s by default). For a specific systemd-managed service, you can
+opt into exact timestamps via a non-destructive `systemctl` override:
 
 ```
 sudo systemd-hooks/install-history-hook.sh <unit-name>
@@ -74,11 +88,10 @@ doesn't touch your existing unit files.
 ## Repo layout
 
 ```
-bin/            discovery, stats, rendering, and history scripts
-lib/common.sh   shared config parsing / formatting helpers
+bin/            discovery, stats, HTML rendering, and history scripts
+lib/common.sh   shared config parsing / formatting / HTML-escaping helpers
 config/         *.conf.example templates (real .conf files are gitignored)
-motd.d/         wrapper installed into /etc/update-motd.d/
-profile.d/      fallback wrapper installed into /etc/profile.d/
+web/            systemd unit templates for serving + periodically refreshing the page
 systemd-hooks/  optional opt-in precise-history override
 docs/           configuration reference
 ```

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Idempotent setup: detects environment, provisions runtime state dirs and
-# default config, and wires the dashboard into the login flow. Safe to re-run
-# — never overwrites existing config, never duplicates the MOTD hook, never
-# touches existing systemd unit files.
+# default config, and installs the systemd service + timer that serve and
+# periodically refresh the dashboard web page. Safe to re-run — never
+# overwrites existing config, never clobbers unrelated files, never touches
+# existing systemd unit files outside the ones this installer owns.
+#
+# Installing the web service requires root + systemd. Without both, this
+# script still sets up config/state and tells you how to run things by hand.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 REPO_ROOT="$SCRIPT_DIR"
-BEGIN_MARKER="# BEGIN hosting-dashboard-motd"
-END_MARKER="# END hosting-dashboard-motd"
 
 echo "Hosting dashboard install — repo root: $REPO_ROOT"
 echo
@@ -25,6 +27,15 @@ for base in dashboard services; do
     fi
 done
 echo
+
+# Pull WWW_DIR / HTTP_PORT out of the (now-existing) real config so install
+# honors any customization instead of hardcoding lib/common.sh's defaults.
+WWW_DIR="/var/www/hosting-dashboard"
+HTTP_PORT="8088"
+if [ -f "$REPO_ROOT/config/dashboard.conf" ]; then
+    # shellcheck source=/dev/null
+    source "$REPO_ROOT/config/dashboard.conf"
+fi
 
 # --- 2. Detect privileges / init system / docker ----------------------------
 IS_ROOT=0
@@ -56,72 +67,71 @@ echo
 
 # --- 3. Runtime state dirs ---------------------------------------------------
 if [ "$IS_ROOT" -eq 1 ]; then
-    mkdir -p /var/log/hosting-dashboard /var/lib/hosting-dashboard/cache
-    echo "[state] created /var/log/hosting-dashboard and /var/lib/hosting-dashboard/cache"
+    mkdir -p /var/log/hosting-dashboard /var/lib/hosting-dashboard/cache "$WWW_DIR"
+    echo "[state] created /var/log/hosting-dashboard, /var/lib/hosting-dashboard/cache, $WWW_DIR"
 else
-    echo "[state] not root — skipping /var/log and /var/lib setup."
-    echo "        Re-run with sudo for full functionality, or the dashboard will"
-    echo "        fall back to whatever HISTORY_LOG/CACHE_DIR paths you set in"
-    echo "        config/dashboard.conf (must be writable by your user)."
+    echo "[state] not root — skipping /var/log, /var/lib, and $WWW_DIR setup."
+    echo "        Re-run with sudo for full functionality, or point HISTORY_LOG/"
+    echo "        CACHE_DIR/WWW_DIR in config/dashboard.conf at paths your user can write."
 fi
 echo
 
-# --- 4. Install the MOTD hook, in preference order --------------------------
-install_update_motd_d() {
-    local target="/etc/update-motd.d/99-hosting-dashboard"
-    local rendered
-    rendered="$(sed "s#__REPO_ROOT__#$REPO_ROOT#g" "$REPO_ROOT/motd.d/99-hosting-dashboard")"
+# --- 4. Install the systemd units that serve + refresh the page -------------
+render_unit() {
+    # $1 = template path, prints rendered content on stdout.
+    sed -e "s#__REPO_ROOT__#$REPO_ROOT#g" \
+        -e "s#__WWW_DIR__#$WWW_DIR#g" \
+        -e "s#__PORT__#$HTTP_PORT#g" \
+        -e "s#__RUN_AS_USER__#$RUN_AS_USER#g" \
+        "$1"
+}
+
+install_unit() {
+    # $1 = template path, $2 = target path under /etc/systemd/system/.
+    local rendered target
+    rendered="$(render_unit "$1")"
+    target="$2"
     if [ -f "$target" ] && [ "$(cat "$target")" = "$rendered" ]; then
-        echo "[motd] already installed and up to date at $target"
+        echo "[web] $target already up to date"
         return 0
     fi
     if [ -e "$target" ]; then
-        echo "[motd] $target already exists with different content — leaving it alone."
-        echo "       Remove it manually first if you want this installer to manage it."
+        echo "[web] $target exists with different content — leaving it alone."
+        echo "      Remove it manually first if you want this installer to manage it."
         return 1
     fi
-    chmod +x "$REPO_ROOT/bin/render-motd.sh"
     printf '%s\n' "$rendered" > "$target"
-    chmod +x "$target"
-    echo "[motd] installed via /etc/update-motd.d/99-hosting-dashboard"
-    return 0
+    echo "[web] installed $target"
 }
 
-install_profile_d() {
-    local target="/etc/profile.d/hosting-dashboard.sh"
-    if [ -e "$target" ]; then
-        echo "[motd] $target already exists — leaving it untouched"
-        return 0
-    fi
-    sed "s#__REPO_ROOT__#$REPO_ROOT#g" "$REPO_ROOT/profile.d/hosting-dashboard.sh" > "$target"
-    chmod +x "$target" "$REPO_ROOT/bin/render-motd.sh"
-    echo "[motd] installed via /etc/profile.d/hosting-dashboard.sh"
-    return 0
-}
+if [ "$IS_ROOT" -eq 1 ] && [ "$HAS_SYSTEMD" -eq 1 ]; then
+    # Run the static file server as an unprivileged user rather than root.
+    # Prefer whoever invoked sudo; fall back to nobody if that's unavailable.
+    RUN_AS_USER="${SUDO_USER:-nobody}"
 
-install_bashrc_fallback() {
-    local rc="$HOME/.bashrc"
-    chmod +x "$REPO_ROOT/bin/render-motd.sh"
-    if grep -qF "$BEGIN_MARKER" "$rc" 2>/dev/null; then
-        echo "[motd] already appended to $rc"
-        return 0
-    fi
-    {
-        echo "$BEGIN_MARKER"
-        echo "case \"\$-\" in *i*) \"$REPO_ROOT/bin/render-motd.sh\" ;; esac"
-        echo "$END_MARKER"
-    } >> "$rc"
-    echo "[motd] appended to $rc (idempotency-marked, safe to re-run)"
-}
+    chmod +x "$REPO_ROOT/bin/render-html.sh"
+    install_unit "$REPO_ROOT/web/hosting-dashboard-web.service.template" \
+        /etc/systemd/system/hosting-dashboard-web.service
+    install_unit "$REPO_ROOT/web/hosting-dashboard-refresh.service.template" \
+        /etc/systemd/system/hosting-dashboard-refresh.service
+    install_unit "$REPO_ROOT/web/hosting-dashboard-refresh.timer.template" \
+        /etc/systemd/system/hosting-dashboard-refresh.timer
 
-if [ "$IS_ROOT" -eq 1 ] && [ -d /etc/update-motd.d ]; then
-    install_update_motd_d
+    systemctl daemon-reload
+    systemctl enable --now hosting-dashboard-web.service hosting-dashboard-refresh.timer
+
+    # Generate the page immediately rather than waiting for the first timer tick.
+    "$REPO_ROOT/bin/render-html.sh" || echo "[web] initial render-html.sh run failed — check config/services.conf"
+
+    echo "[web] serving $WWW_DIR on 127.0.0.1:$HTTP_PORT (loopback only, refreshed every 60s)"
 elif [ "$IS_ROOT" -eq 1 ]; then
-    install_profile_d
-    echo "  note: this distro has no /etc/update-motd.d/; installed via profile.d instead."
+    echo "[web] no systemd found — can't auto-install the service/timer."
+    echo "      Run bin/render-html.sh by hand (or via cron) and serve $WWW_DIR yourself,"
+    echo "      e.g.: python3 -m http.server $HTTP_PORT --bind 127.0.0.1 --directory $WWW_DIR"
 else
-    echo "[motd] not root — falling back to ~/.bashrc for your own login shell only."
-    install_bashrc_fallback
+    echo "[web] not root — can't install systemd units or write to $WWW_DIR."
+    echo "      Re-run with sudo for the automated setup, or point WWW_DIR at a directory"
+    echo "      you own and serve/refresh it yourself."
 fi
 echo
 
@@ -132,10 +142,13 @@ Done.
 Next steps:
   1. Edit config/services.conf to describe your actual services
      (game server, Cloudflare tunnel, etc.) — placeholders are in there now.
-  2. Preview without logging out: $REPO_ROOT/bin/discover.sh
-                                   $REPO_ROOT/bin/render-motd.sh
-  3. Optional — for exact start/stop timestamps on a systemd-managed service
-     instead of login-interval resolution:
+  2. Preview without waiting for the timer: $REPO_ROOT/bin/discover.sh
+                                             $REPO_ROOT/bin/render-html.sh
+  3. Expose it on your tailnet (HTTPS, tailnet-only access, no port-forwarding):
+       sudo tailscale serve --bg --https=443 http://127.0.0.1:$HTTP_PORT
+     (flags vary by Tailscale version — check \`tailscale serve --help\`.)
+     Then open https://<your-server-tailscale-name>/ from your phone.
+  4. Optional — for exact start/stop timestamps on a systemd-managed service
+     instead of refresh-interval resolution:
        sudo $REPO_ROOT/systemd-hooks/install-history-hook.sh <unit-name>
-  4. Open a fresh SSH session to see it render automatically.
 EOF

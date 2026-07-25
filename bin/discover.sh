@@ -117,6 +117,13 @@ while IFS= read -r line; do
     comm="$(echo "$line" | awk '{print $5}')"
 
     grep -qx "$pid" "$CLAIMED_PIDS" 2>/dev/null && continue
+    # Skip this script's own short-lived helper invocations (ps/awk/grep/...)
+    # — a process that's existed for a few milliseconds can read as near-100%
+    # CPU purely from having a tiny lifetime denominator, which is noise, not
+    # a real "notable process."
+    case "$comm" in
+        ps|awk|grep|sed|cut|sort|head|tail|xargs|tr|mktemp|dirname|readlink|cat) continue ;;
+    esac
     if common_ge "$cpu" "$CPU_THRESHOLD_PCT" || common_ge "$mem" "$MEM_THRESHOLD_PCT"; then
         echo "unregistered-process|$comm|pid=$pid|$cpu|$mem|$rss|RUNNING"
     fi

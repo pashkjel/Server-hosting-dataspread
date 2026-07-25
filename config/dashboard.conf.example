@@ -7,7 +7,7 @@ CPU_THRESHOLD_PCT=1.0
 MEM_THRESHOLD_PCT=0.5
 
 # Hard cap on how many unregistered processes are listed, applied after
-# sorting by usage descending, so a busy box never floods the login screen.
+# sorting by usage descending, so the page never floods with clutter.
 MAX_UNREGISTERED_ROWS=10
 
 # How many recent entries to show in the "Run History" section.
@@ -16,3 +16,10 @@ HISTORY_DISPLAY_COUNT=5
 # Runtime state locations (created automatically by install.sh).
 HISTORY_LOG=/var/log/hosting-dashboard/history.log
 CACHE_DIR=/var/lib/hosting-dashboard/cache
+
+# Where the generated HTML page is written, and what port the local static
+# file server binds to (loopback only — expose it via `tailscale serve`,
+# not by changing this to 0.0.0.0). Changing HTTP_PORT after install.sh has
+# already run requires re-running install.sh so the systemd unit picks it up.
+WWW_DIR=/var/www/hosting-dashboard
+HTTP_PORT=8088

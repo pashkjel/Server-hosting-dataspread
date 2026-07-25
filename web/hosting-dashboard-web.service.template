@@ -1,0 +1,18 @@
+# Installed by install.sh into /etc/systemd/system/hosting-dashboard-web.service
+# A plain static file server, bound to loopback only — it is NOT exposed to
+# the network by itself. Reach it from other devices via `tailscale serve`,
+# which reverse-proxies it onto your tailnet over HTTPS (see README.md).
+[Unit]
+Description=Static file server for hosting dashboard
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=__WWW_DIR__
+ExecStart=/usr/bin/python3 -m http.server __PORT__ --bind 127.0.0.1 --directory __WWW_DIR__
+Restart=always
+RestartSec=5
+User=__RUN_AS_USER__
+
+[Install]
+WantedBy=multi-user.target
